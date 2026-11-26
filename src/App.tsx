@@ -27,6 +27,7 @@ import logo from "./iloader.svg";
 import { GlassCard } from "./components/GlassCard";
 import { useTranslation } from "react-i18next";
 import { usePlatform } from "./PlatformContext";
+import type { AppError } from "./errors";
 
 function App() {
   const { t } = useTranslation();
@@ -98,25 +99,22 @@ function App() {
           (event) => {
             setOperationState((old) => {
               if (old == null) return null;
+              const stepId = event.payload.stepId;
+              // Events may arrive late or twice (see below), so keep the
+              // lists free of duplicates: `done` compares their lengths.
               if (event.payload.updateType === "started") {
-                return {
-                  ...old,
-                  started: [...old.started, event.payload.stepId],
-                };
+                if (old.started.includes(stepId)) return old;
+                return { ...old, started: [...old.started, stepId] };
               } else if (event.payload.updateType === "finished") {
-                return {
-                  ...old,
-                  completed: [...old.completed, event.payload.stepId],
-                };
+                if (old.completed.includes(stepId)) return old;
+                return { ...old, completed: [...old.completed, stepId] };
               } else if (event.payload.updateType === "failed") {
+                if (old.failed.some((f) => f.stepId === stepId)) return old;
                 return {
                   ...old,
                   failed: [
                     ...old.failed,
-                    {
-                      stepId: event.payload.stepId,
-                      extraDetails: event.payload.extraDetails,
-                    },
+                    { stepId, extraDetails: event.payload.extraDetails },
                   ],
                 };
               }
@@ -124,11 +122,45 @@ function App() {
             });
           },
         );
+        // Step events come over the WebSocket, the result over HTTP: the
+        // response can overtake events still queued on the socket (e.g. behind
+        // a large log record), so the result settles the final state itself.
         try {
           await invoke(operation.id + "_operation", params);
+          setOperationState((old) => {
+            if (old == null || old.current !== operation) return old;
+            const all = operation.steps.map((s) => s.id);
+            return { ...old, started: all, completed: all };
+          });
           unlistenFn();
           resolve();
         } catch (e) {
+          setOperationState((old) => {
+            if (old == null || old.current !== operation) return old;
+            if (old.failed.length > 0) return old;
+            const stepId =
+              operation.steps.find(
+                (s) => old.started.includes(s.id) && !old.completed.includes(s.id),
+              )?.id ??
+              operation.steps.find((s) => !old.completed.includes(s.id))?.id ??
+              operation.steps[operation.steps.length - 1].id;
+            const err = e as { type?: string; message?: string };
+            return {
+              ...old,
+              started: old.started.includes(stepId)
+                ? old.started
+                : [...old.started, stepId],
+              failed: [
+                {
+                  stepId,
+                  extraDetails: {
+                    type: (err?.type ?? "misc") as AppError["type"],
+                    message: err?.message ?? String(e),
+                  },
+                },
+              ],
+            };
+          });
           unlistenFn();
           reject(e);
         }

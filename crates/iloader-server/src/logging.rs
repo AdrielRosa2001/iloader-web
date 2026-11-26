@@ -91,6 +91,7 @@ where
         } else {
             format!("{} ({})", visitor.message, visitor.fields.join(", "))
         };
+        let message = truncate_for_ui(message);
 
         let timestamp = chrono::Local::now()
             .format("%Y-%m-%d %H:%M:%S%.3f")
@@ -106,5 +107,38 @@ where
         if let Ok(v) = serde_json::to_value(&record) {
             self.sink.emit("log-record", v);
         }
+    }
+}
+
+/// Longest log message sent to the UI. Debug logs can dump whole plists
+/// (installation_proxy's app list is ~700 KB), which clog the WebSocket and
+/// delay the operation events queued behind them. The log file keeps them whole.
+const UI_MESSAGE_MAX: usize = 16 * 1024;
+
+fn truncate_for_ui(mut message: String) -> String {
+    if message.len() <= UI_MESSAGE_MAX {
+        return message;
+    }
+    let total = message.len();
+    let mut cut = UI_MESSAGE_MAX;
+    while !message.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    message.truncate(cut);
+    message.push_str(&format!("… [truncated, {total} bytes; full text in the server log file]"));
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncates_long_messages_on_char_boundary() {
+        assert_eq!(truncate_for_ui("short".into()), "short");
+        let long = "é".repeat(UI_MESSAGE_MAX); // 2 bytes each
+        let out = truncate_for_ui(long);
+        assert!(out.len() < UI_MESSAGE_MAX + 100);
+        assert!(out.contains("truncated"));
     }
 }
