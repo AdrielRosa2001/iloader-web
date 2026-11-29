@@ -99,6 +99,30 @@ docker compose exec iloader cat /data/access_token
 
 Os dados (anisette, pairing, contas, token) ficam no volume `iloader-data` e são preservados ao atualizar ou recriar o container. O login no Apple ID fica só em memória: depois de reiniciar o container, é preciso entrar de novo.
 
+## Conexão por Wi-Fi (opcional)
+
+Com o [netmuxd](https://github.com/jkcoxson/netmuxd), o iloader também enxerga o iPhone pela rede local, sem cabo. O USB continua funcionando como antes: o netmuxd repassa os pedidos de USB para o `usbmuxd` do host e acrescenta os aparelhos que encontrar na rede.
+
+1. **Pareie por USB uma vez** (passo 2 acima). O netmuxd usa o pareamento que o `usbmuxd` salvou em `/var/lib/lockdown`.
+2. **Ligue as conexões Wi-Fi no iPhone**, com ele ainda no cabo:
+
+   ```sh
+   sudo apt install -y pipx && pipx install pymobiledevice3
+   ~/.local/bin/pymobiledevice3 lockdown wifi-connections on
+   ```
+
+3. **Ative o netmuxd** acrescentando esta linha ao `.env` e subindo de novo:
+
+   ```sh
+   echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.wifi.yml' >> .env
+   docker compose up -d --build
+   ```
+
+   O netmuxd é compilado a partir do código-fonte na primeira vez (alguns minutos), porque o binário oficial não roda em CPUs virtuais genéricas.
+4. Desconecte o cabo. Com o iPhone desbloqueado e na mesma rede do PC, ele aparece na lista como **Network**.
+
+O PC e o iPhone precisam estar na mesma rede local, porque a descoberta usa mDNS (Bonjour). Por isso o netmuxd roda na rede do host, mas sem abrir porta TCP. Num PC com WSL2, o mDNS só chega no modo `networkingMode=mirrored` do `.wslconfig`. A instalação por Wi-Fi é mais lenta que por cabo, e o iPhone pode sumir da lista com a tela bloqueada. Para ver os logs: `docker compose logs -f netmuxd`. Para desativar, remova a linha do `.env` e rode `docker compose up -d --remove-orphans`.
+
 ## Acesso por outras máquinas
 
 O serviço manipula a **senha do Apple ID** e o **pairing file** do iPhone. Sem HTTPS, o token e a senha trafegam em texto pela rede. Prefira uma destas opções:
@@ -119,6 +143,7 @@ Detalhes, exemplos de proxy, instalação sem Docker (systemd), variáveis de co
 
 - **`503 Service Temporarily Unavailable` em `gsa.apple.com`**: a Apple recusa a identificação de cliente usada no login. Atualize (`git pull && docker compose up -d --build`); se persistir, troque o servidor anisette nas configurações.
 - **Nenhum dispositivo aparece**: confira `idevice_id -l` no PC, desbloqueie o iPhone e toque em **Confiar**.
+- **iPhone não aparece por Wi-Fi**: confira se ele aparece por USB primeiro, se está desbloqueado e na mesma rede, e veja `docker compose logs netmuxd`.
 - **Token esquecido**: `docker compose exec iloader cat /data/access_token`.
 - Para outros erros, veja os logs (`docker compose logs -f iloader` ou "View Logs" na interface, com nível "Debug").
 

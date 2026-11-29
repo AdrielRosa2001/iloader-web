@@ -8,6 +8,8 @@
 # instead of bind-mounting that socket file (which would go stale) a tiny
 # sidecar watches the host's /run read-only and bridges usbmuxd over TCP on an
 # internal network. The iloader container gets neither USB nor host paths.
+#
+# Wi-Fi devices: see docker-compose.wifi.yml (netmuxd).
 
 name: iloader
 

@@ -1,0 +1,77 @@
+# Optional: also see the iPhone over Wi-Fi, through netmuxd
+# (https://github.com/jkcoxson/netmuxd).
+#
+# Enable it by adding this line to .env, then `docker compose up -d --build`:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.wifi.yml
+#
+# netmuxd runs in "shim" mode: USB requests still go to the host's usbmuxd,
+# and it adds the iPhones it finds on the LAN (mDNS, _apple-mobdev2._tcp).
+# It needs the pairing records the host's usbmuxd keeps in /var/lib/lockdown,
+# so pair over USB at least once, and turn on Wi-Fi connections on the phone
+# (see README.md, "Conexão por Wi-Fi").
+#
+# mDNS needs the host network, so netmuxd uses it, but it opens no TCP port:
+# it only listens on a unix socket in a tmpfs volume shared with the bridge.
+
+services:
+  netmuxd:
+    build:
+      context: .
+      # Built from source (pinned to the v0.4.4 commit) rather than using the
+      # release binary: that one uses CPU instructions a generic virtual CPU
+      # (e.g. "QEMU Virtual CPU", baseline x86-64) lacks, and dies with SIGILL.
+      dockerfile_inline: |
+        FROM rust:1-bookworm AS builder
+        ARG NETMUXD_COMMIT=acc30c0832c1ba888981024eda5e53d7f752240d
+        RUN apt-get update \
+            && apt-get install -y --no-install-recommends cmake \
+            && rm -rf /var/lib/apt/lists/*
+        WORKDIR /src
+        RUN git init -q . \
+            && git fetch -q --depth 1 https://github.com/jkcoxson/netmuxd.git "$$NETMUXD_COMMIT" \
+            && git checkout -q FETCH_HEAD
+        RUN cargo build --release --locked --bin netmuxd
+
+        FROM debian:bookworm-slim
+        COPY --from=builder /src/target/release/netmuxd /usr/local/bin/netmuxd
+        ENTRYPOINT ["/usr/local/bin/netmuxd"]
+    image: iloader-netmuxd:latest
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - --upstream-usbmuxd
+      - /host-run/usbmuxd
+      - --plist-storage
+      - /lockdown
+      - --socket-path
+      - /netmuxd/usbmuxd
+    environment:
+      RUST_LOG: "${NETMUXD_LOG:-info}"
+    volumes:
+      # The host usbmuxd socket comes and goes with the USB cable, so mount
+      # the directory; netmuxd falls back to /lockdown while it is missing.
+      - /run:/host-run:ro
+      - /var/lib/lockdown:/lockdown:ro
+      - netmuxd-socket:/netmuxd
+    read_only: true
+    # root without DAC_OVERRIDE; /var/lib/lockdown is usually 0700 usbmux.
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+
+  usbmuxd-bridge:
+    depends_on:
+      - netmuxd
+    command: >-
+      socat -d TCP-LISTEN:27015,fork,reuseaddr UNIX-CONNECT:/netmuxd/usbmuxd
+    volumes:
+      - netmuxd-socket:/netmuxd:ro
+
+volumes:
+  netmuxd-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
