@@ -88,15 +88,15 @@ pub fn invalidate_account(ctx: &AppContext) {
 }
 
 pub fn reset_anisette_state(ctx: &AppContext) -> Result<bool, AppError> {
-    if !ctx.storage.exists(ANISETTE_STATE_KEY) {
-        debug!("No existing anisette state found, nothing to delete.");
-        return Ok(false);
-    }
-    ctx.storage.delete(ANISETTE_STATE_KEY).map_err(|e| {
+    let deleted = ctx.storage.delete(ANISETTE_STATE_KEY).map_err(|e| {
         AppError::Storage("Failed to delete anisette state".into(), e.to_string())
     })?;
-    debug!("Anisette state deleted.");
-    Ok(true)
+    if deleted {
+        debug!("Anisette state deleted.");
+    } else {
+        debug!("No existing anisette state found, nothing to delete.");
+    }
+    Ok(deleted)
 }
 
 /// Turns the payload of a `2fa-recieved` event into the code. The Tauri front
@@ -143,15 +143,15 @@ async fn login(
 
     let mut account = AppleAccount::builder(&email.to_lowercase())
         .anisette_provider(
-            RemoteV3AnisetteProvider::default()?
+            RemoteV3AnisetteProvider::default_provider()?
                 .set_serial_number("0".to_string())
                 .set_storage(ctx.sideloading_storage())
                 // just temporary while waiting for the anisette servers to start reporting this
                 .set_client_info_override(Some(AnisetteClientInfo {
                     client_info:
-                        "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+                        "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
                             .to_string(),
-                    user_agent: "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0".to_string(),
+                    user_agent: "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0".to_string(),
                 }))
                 .set_url(&anisette_url),
         )

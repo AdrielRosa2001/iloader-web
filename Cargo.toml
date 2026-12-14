@@ -6,6 +6,6 @@ members = ["crates/iloader-core", "crates/iloader-server"]
 exclude = ["src-tauri"]
 
 [workspace.package]
-version = "2.4.1"
+version = "2.4.5"
 edition = "2024"
 license = "MIT"

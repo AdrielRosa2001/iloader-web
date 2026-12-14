@@ -132,11 +132,11 @@ impl SideloadingStorage for FileStorage {
         }
     }
 
-    fn delete(&self, key: &str) -> Result<(), Report> {
+    fn delete(&self, key: &str) -> Result<bool, Report> {
         let path = self.path_for(key)?;
         match fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(report!(e).context("Failed to delete file").into()),
         }
     }

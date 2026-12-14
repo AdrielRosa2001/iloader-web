@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 iloader-core = { path = "../iloader-core" }
-isideload = { version = "0.5.2", default-features = false, features = ["install", "tokio-mt"] }
+isideload = { version = "0.6.3", default-features = false, features = ["install", "tokio-mt"] }
 axum = { version = "0.8", features = ["ws", "macros"] }
 tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros", "signal", "fs", "net", "sync", "time", "io-util"] }
 tower-http = { version = "0.6", features = ["fs", "limit", "set-header"] }

@@ -1,6 +1,9 @@
 use futures::FutureExt;
 use isideload::{
-    anisette::{AnisetteClientInfo, remote_v3::RemoteV3AnisetteProvider},
+    anisette::{
+        AnisetteClientInfo,
+        remote_v3::{ANISETTE_STATE_KEY, RemoteV3AnisetteProvider},
+    },
     auth::apple_account::{AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse},
     dev::{
         app_ids::{AppIdsApi, ListAppIdsResponse},
@@ -50,9 +53,11 @@ pub async fn login_new(
                 e.to_string(),
             )
         })?;
-        pass_entry.set_password(&password).map_err(|e| {
-            AppError::KeyringWithMessage("Failed to save credentials".into(), e.to_string())
-        })?;
+        if pass_entry.get_password().ok().as_deref() != Some(password.as_str()) {
+            pass_entry.set_password(&password).map_err(|e| {
+                AppError::KeyringWithMessage("Failed to save credentials".into(), e.to_string())
+            })?;
+        }
         let store = handle
             .store("data.json")
             .map_err(|e| AppError::Misc(format!("Failed to get store: {:?}", e)))?;
@@ -135,28 +140,22 @@ pub fn invalidate_account(sideloader_state: State<'_, SideloaderMutex>) {
 }
 
 #[tauri::command]
-pub fn reset_anisette_state() -> Result<bool, AppError> {
-    let state_entry = Entry::new("iloader", "anisette_state").map_err(|e| {
-        AppError::KeyringWithMessage(
-            "Failed to create keyring entry for anisette".into(),
-            e.to_string(),
-        )
-    })?;
+pub fn reset_anisette_state(
+    app: AppHandle, // sideloader_state: State<'_, SideloaderMutex>,
+) -> Result<bool, AppError> {
+    // I failed to consider when designing the api like this that it would require you to be signed in...
+    // maybe i should try thinking ahead
+    // let mut sideloader = SideloaderGuard::take(&sideloader_state)?;
+    // let provider_guard = sideloader
+    //     .get_mut()
+    //     .get_dev_session()
+    //     .get_anisette_provider();
+    // let provider = provider_guard.read().await;
+    // let res = provider.reset_anisette_state()?;
 
-    match state_entry.delete_credential() {
-        Ok(_) => {
-            debug!("Anisette state deleted from keyring.");
-            Ok(true)
-        }
-        Err(keyring::Error::NoEntry) => {
-            debug!("No existing anisette state found in keyring, nothing to delete.");
-            Ok(false)
-        }
-        Err(e) => Err(AppError::KeyringWithMessage(
-            "Failed to delete anisette state".into(),
-            e.to_string(),
-        )),
-    }
+    let storage = create_sideloading_storage(&app)?;
+    let res = storage.delete(ANISETTE_STATE_KEY)?;
+    Ok(res)
 }
 
 async fn login(
@@ -200,15 +199,15 @@ async fn login(
 
     let mut account = AppleAccount::builder(&email.to_lowercase())
         .anisette_provider(
-            RemoteV3AnisetteProvider::default()?
+            RemoteV3AnisetteProvider::default_provider()?
                 .set_serial_number("0".to_string())
                 .set_storage(create_sideloading_storage(app)?)
                 // just temporary while waiting for the anisette servers to start reporting this
                 .set_client_info_override(Some(AnisetteClientInfo {
                     client_info:
-                        "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+                        "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
                             .to_string(),
-                    user_agent: "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0".to_string(),
+                    user_agent: "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0".to_string(),
                 }))
                 .set_url(&anisette_url),
         )
